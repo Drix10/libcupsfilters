@@ -4075,30 +4075,6 @@ prepare_documents(
   if (p->num_layout > 1 && options->print_scaling != CF_FILTER_SCALING_FILL)
     options->print_scaling = CF_FILTER_SCALING_FIT;
 
-  // With two-sided printing every copy (and the end job sheet) has to start
-  // on a new sheet, so the job needs an even number of sides.  Padding the
-  // input pages above does not guarantee that once page ranges or number-up
-  // are applied, so pad the output pages with a blank page as needed.
-  // Only pad when something follows the last page of the document that has
-  // to start on a new sheet: the next copy when pdftopdf generates the
-  // copies itself, or an end job sheet.  The last page of a single copy
-  // must not get a blank back side added, the printer ejects its sheet
-  // after printing it, like the QPDF-based pdftopdf of libcupsfilters
-  // 2.1.x, which only inserted filler pages on request ("even-duplex"),
-  // for reverse output order, or for copies collated in software...
-  if (duplex && (p->num_outpages & 1) && p->num_outpages < XFORM_MAX_PAGES &&
-      (options->even_duplex ||
-       (generate_copies && options->copies > 1) ||
-       job_sheet_wanted(options->job_sheets, true)))
-  {
-    p->outpages[p->num_outpages].pdf = p->pdf;
-    p->num_outpages ++;
-  }
-
-  // Add job-sheets content...
-  if (job_sheet_wanted(options->job_sheets, false))
-    generate_job_sheets(p);
-
   // Do the pages need to come out in reverse order?  If the job asks for an
   // output order, page delivery, or output bin, this decides.  Otherwise use
   // the printer's default output bin and how it stacks the pages, as the
@@ -4121,6 +4097,35 @@ prepare_documents(
     p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG,
 	      "cfFilterPDFToPDF: Output order: %s",
 	      reverse_order ? "reverse" : "normal");
+
+  // With two-sided printing every copy (and the end job sheet) has to start
+  // on a new sheet, so the job needs an even number of sides.  Padding the
+  // input pages above does not guarantee that once page ranges or number-up
+  // are applied, so pad the output pages with a blank page as needed.
+  // Only pad when something follows the last page of the document that has
+  // to start on a new sheet: the next copy when pdftopdf generates the
+  // copies itself, an end job sheet, or in reverse output order the pages
+  // before it, which would get paired wrongly on the sheets otherwise.  The
+  // last page of a single copy must not get a blank back side added, the
+  // printer ejects its sheet after printing it, like the QPDF-based
+  // pdftopdf of libcupsfilters 2.1.x, which only inserted filler pages on
+  // request ("even-duplex"), for reverse output order, or for copies
+  // collated in software.  With "page-set=even" the last page can already
+  // be a blank one, then reverse output order needs no second one...
+  if (duplex && (p->num_outpages & 1) && p->num_outpages < XFORM_MAX_PAGES &&
+      (options->even_duplex ||
+       (reverse_order && p->num_outpages > 1 &&
+	p->outpages[p->num_outpages - 1].input[0]) ||
+       (generate_copies && options->copies > 1) ||
+       job_sheet_wanted(options->job_sheets, true)))
+  {
+    p->outpages[p->num_outpages].pdf = p->pdf;
+    p->num_outpages ++;
+  }
+
+  // Add job-sheets content...
+  if (job_sheet_wanted(options->job_sheets, false))
+    generate_job_sheets(p);
 
   // Uncollated copies repeat each page, like the QPDF-based pdftopdf of
   // libcupsfilters 2.1.x did.  Two-sided copies stay collated, so that no
@@ -4205,7 +4210,18 @@ prepare_documents(
 	  pdfio_dict_t *pagedict = pdfioDictCreate(p->pdf);
 					// Page dictionary
 
-	  pdfio_rect_t bmedia = p->media;
+	  pdfio_rect_t bmedia = p->media,
+		       prev;		// Box of the page before
+
+	  // A blank page added for two-sided printing gets the size of the page
+	  // before it, which is on the other side of the same sheet...
+	  if (outpage > p->outpages &&
+	      (page_get_rect(outpage[-1].input[0], "CropBox", &prev) ||
+	       page_get_rect(outpage[-1].input[0], "MediaBox", &prev)))
+	  {
+	    bmedia.x2 = prev.x2 - prev.x1;
+	    bmedia.y2 = prev.y2 - prev.y1;
+	  }
 
 	  if (out_rotate && p->num_layout == 1)
 	  {
@@ -4238,6 +4254,7 @@ prepare_documents(
       for (i = p->num_outpages * page_copies; i > 0; i --, outpage += i % page_copies ? 0 : outdir)
       {
 	pdfio_rect_t	input_media;	// Input page dimensions
+	pdfio_obj_t	*size_page;	// Page which decides about the size
 
 	if (data->iscanceledfunc && (data->iscanceledfunc)(data->iscanceleddata))
 	{
@@ -4251,11 +4268,15 @@ prepare_documents(
 	if (p->logfunc)
 	  p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Laying out page %u/%u.", (unsigned)(outpage - p->outpages + 1), (unsigned)p->num_outpages);
 
+	// Blank pages get the size of the page before, see above...
+	if ((size_page = outpage->input[0]) == NULL && outpage > p->outpages)
+	  size_page = outpage[-1].input[0];
+
 	outpage->media = p->media;
 	if (!p->options->pagesize_requested && p->num_layout == 1 &&
-	    outpage->input[0] &&
-	    (page_get_rect(outpage->input[0], "CropBox", &input_media) ||
-	     page_get_rect(outpage->input[0], "MediaBox", &input_media)))
+	    size_page &&
+	    (page_get_rect(size_page, "CropBox", &input_media) ||
+	     page_get_rect(size_page, "MediaBox", &input_media)))
 	{
 	  outpage->media.x1 = 0.0;
 	  outpage->media.y1 = 0.0;
@@ -4273,7 +4294,7 @@ prepare_documents(
 	outpage->logdata  = p->logdata;
 
 	if (out_rotate && p->num_layout == 1 &&
-	    turn_matches_page(out_rotate, outpage->input[0]))
+	    turn_matches_page(out_rotate, size_page))
 	{
 	  // A requested orientation turns the whole page when the input
 	  // page already has the turned orientation: the media box gets
