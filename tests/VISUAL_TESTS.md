@@ -45,8 +45,9 @@ After `ci/ci-setup.sh build-libcupsfilters` and `make test-autopkgtest V=1`:
    `python3-skimage`, `python3-scipy`, `python3-opencv`, and `libvips-dev` via `apt`.
    *(Restricted to `system-2x` so custom-built CUPS 2.5 on `source-2.5.x` is never overwritten.)*
 2. **Link against this PR's `libcupsfilters`**: Runs `sudo make install && sudo ldconfig`
-   so `/usr/lib/cups/filter/*` and `cupsd` load the freshly built
-   `libcupsfilters` shared library from `/usr/local/lib` rather than the distro package.
+   and copies the library over the one of the distro package, which the
+   loader would prefer, so `/usr/lib/cups/filter/*` and `cupsd` load the
+   freshly built `libcupsfilters`.
 3. **Run `tests/run_visual_tests.py`**:
    - Generates synthetic PDF inputs if not present (`sample_4page.pdf`,
      `sample_landscape.pdf`, `sample_2page.pdf`, `sample_a3_corners.pdf`).
@@ -69,7 +70,7 @@ After `ci/ci-setup.sh build-libcupsfilters` and `make test-autopkgtest V=1`:
 
 Inside the QEMU `ubuntu24.04` container, if `matrix.cups == 'system-2x'`,
 `build.yaml` installs `cups-filters`, `ghostscript`, `poppler-utils`, and
-Python imaging packages, runs `make install && ldconfig`, and executes
+Python imaging packages, installs the library as above, and executes
 `python3 tests/run_visual_tests.py --report-dir visual-report --verbose`.
 
 All test steps run **without** `continue-on-error: true` or `|| true` — any
@@ -82,14 +83,14 @@ drop below `0.98` fails the CI job (`exit 1`).
 
 | Test name | Filter | Input | Checks |
 |-----------|--------|-------|--------|
-| `ascii_text_to_pdf` | `texttopdf` | `sample_ascii.txt` | `png16m` SSIM ≥ 0.98 |
+| `ascii_text_to_pdf` | `texttopdf` | `sample_ascii.txt` | `pdftotext` no `U+FFFD`, non-empty, not blank/black |
 | `unicode_text_to_pdf` | `texttopdf` | `sample_unicode.txt` | `pdftotext` no `U+FFFD`, non-empty, not blank/black |
 | `image_png_to_pdf` | `imagetopdf` | `sample_image.png` | `png16m` SSIM ≥ 0.98 |
 | `pdftopdf_page_completeness` | `pdftopdf` | `sample_4page.pdf` | Exact 4 pages, no blank/black pages, SSIM ≥ 0.98 |
 | `pdftopdf_landscape_rotation` | `pdftopdf` | `sample_4page.pdf` (`orientation-requested=4`) | Effective orientation = `landscape` (`Page size` + `Page rot`), not blank/black |
 | `pdftopdf_number_up_2` | `pdftopdf` | `sample_4page.pdf` (`number-up=2`) | Exact 2 pages, no blank/black pages, SSIM ≥ 0.98 |
 | `pdftopdf_no_black_page` | `pdftopdf` | `sample_2page.pdf` | No blank/all-black pages, SSIM ≥ 0.98 |
-| `pdftopdf_cut_margins` | `pdftopdf` | `sample_a3_corners.pdf` (`fit-to-page PageSize=Letter`) | All 4 corner marks preserved, no blank/black pages, SSIM ≥ 0.98 |
+| `pdftopdf_cut_margins` | `pdftopdf` | `sample_a3_corners.pdf` (`fit-to-page PageSize=Letter`) | All 4 corner marks preserved, no blank/black pages |
 | `pdftopdf_content_centered` | `pdftopdf` | `sample_centered_box.pdf` | Content bounding box centered within 6% tolerance, not blank/black |
 | `pdftopdf_print_scaling_fit` | `pdftopdf` | `sample_a3_corners.pdf` (`print-scaling=fit PageSize=Letter`) | All 4 corner marks intact, content centered, not blank/black |
 | `pdftopdf_print_scaling_fill` | `pdftopdf` | `sample_a3_corners.pdf` (`print-scaling=fill PageSize=Letter`) | Content centered, not blank/black |
