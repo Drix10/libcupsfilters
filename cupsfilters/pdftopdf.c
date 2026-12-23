@@ -428,7 +428,8 @@ page_larger_than_media(
 
 //
 // 'closer_size()' - Remember a size if it is closer to the page size than
-//                   the closest one so far.
+//                   the closest one so far.  A size listed in both
+//                   orientations counts in the one of the default size.
 //
 
 static void
@@ -436,14 +437,18 @@ closer_size(int size_width,		// I  - Size width, 1/2540"
             int size_length,		// I  - Size length, 1/2540"
             int width,			// I  - Page width, short side
             int length,			// I  - Page length, long side
+            bool def_landscape,		// I  - Default size wider than high?
             int *best_dist,		// IO - Distance of the closest size
             int *best_width,		// IO - Closest size, short side
-            int *best_length)		// IO - Closest size, long side
+            int *best_length,		// IO - Closest size, long side
+            bool *best_landscape)	// IO - Closest size wider than high?
 {
   int	dist;				// Distance to the page size
+  bool	landscape = size_width > size_length;
+					// Size wider than high?
 
 
-  if (size_width > size_length)
+  if (landscape)
   {
     dist        = size_width;
     size_width  = size_length;
@@ -454,11 +459,12 @@ closer_size(int size_width,		// I  - Size width, 1/2540"
     return;
 
   dist = abs(size_width - width) + abs(size_length - length);
-  if (dist < *best_dist)
+  if (dist < *best_dist || (dist == *best_dist && landscape == def_landscape))
   {
-    *best_dist   = dist;
-    *best_width  = size_width;
-    *best_length = size_length;
+    *best_dist      = dist;
+    *best_width     = size_width;
+    *best_length    = size_length;
+    *best_landscape = landscape;
   }
 }
 
@@ -467,18 +473,23 @@ closer_size(int size_width,		// I  - Size width, 1/2540"
 // 'page_media_for_printer()' - Pick the output media for a page when no
 //                              page size is requested: the page's own
 //                              size if the printer has it, otherwise the
-//                              closest size it has, in the orientation of
-//                              the page.  The paper loaded in the printer
-//                              counts, the supported sizes only if the
-//                              printer does not report its loaded paper.
+//                              closest size it has, in the orientation in
+//                              which the printer lists it.  The paper
+//                              loaded in the printer counts, the supported
+//                              sizes only if the printer does not report
+//                              its loaded paper.
 //
 
 static bool				// O - `true` if the media got replaced
 page_media_for_printer(
     ipp_t        *printer_attrs,	// I  - Printer attributes or NULL
+    bool         def_landscape,		// I  - Default size wider than high?
     pdfio_rect_t *media)		// IO - Page size in, output media out
 {
-  bool		landscape;		// Landscape page?
+  bool		landscape,		// Landscape page?
+		custom_landscape,	// Custom size wider than high?
+		best_landscape = false;	// Closest size wider than high?
+  double	tmp;			// Swapping var
   int		width,			// Page width, short side, 1/2540"
 		length,			// Page length, long side, 1/2540"
 		found_width,		// Supported size found by search
@@ -512,7 +523,7 @@ page_media_for_printer(
       x_dim      = ippFindAttribute(media_size, "x-dimension", IPP_TAG_INTEGER);
       y_dim      = ippFindAttribute(media_size, "y-dimension", IPP_TAG_INTEGER);
       if (x_dim && y_dim)
-	closer_size(ippGetInteger(x_dim, 0), ippGetInteger(y_dim, 0), width, length, &best_dist, &best_width, &best_length);
+	closer_size(ippGetInteger(x_dim, 0), ippGetInteger(y_dim, 0), width, length, def_landscape, &best_dist, &best_width, &best_length, &best_landscape);
     }
   }
 
@@ -520,39 +531,59 @@ page_media_for_printer(
   {
     for (i = 0, count = ippGetCount(attr); i < count; i ++)
       if ((pwg = pwgMediaForPWG(ippGetString(attr, i, NULL))) != NULL)
-	closer_size(pwg->width, pwg->length, width, length, &best_dist, &best_width, &best_length);
+	closer_size(pwg->width, pwg->length, width, length, def_landscape, &best_dist, &best_width, &best_length, &best_landscape);
   }
 
   if (best_dist == INT_MAX)
   {
-    found_width  = width;
-    found_length = length;
-    cfGenerateSizes(printer_attrs, CF_GEN_SIZES_SEARCH, NULL, NULL,
-		    &found_width, &found_length, NULL, NULL, NULL, NULL,
-		    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
-    if (found_width > 0 && found_length > 0)
-      return (false);
-
     cfGenerateSizes(printer_attrs, CF_GEN_SIZES_DEFAULT, &sizes, NULL,
 		    NULL, NULL, NULL, NULL, NULL, NULL,
 		    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
 
     for (size = (cf_size_t *)cupsArrayGetFirst(sizes); size; size = (cf_size_t *)cupsArrayGetNext(sizes))
-      closer_size(size->width, size->length, width, length, &best_dist, &best_width, &best_length);
+      closer_size(size->width, size->length, width, length, def_landscape, &best_dist, &best_width, &best_length, &best_landscape);
 
     cupsArrayDelete(sizes);
+
+    // Not listed, it can still be a custom size, as it is or turned...
+    for (i = 0, custom_landscape = landscape;
+	 i < 2 && (abs(best_width - width) >= 70 || abs(best_length - length) >= 70);
+	 i ++, custom_landscape = !custom_landscape)
+    {
+      found_width  = custom_landscape ? length : width;
+      found_length = custom_landscape ? width : length;
+      cfGenerateSizes(printer_attrs, CF_GEN_SIZES_SEARCH, NULL, NULL,
+		      &found_width, &found_length, NULL, NULL, NULL, NULL,
+		      NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+      if (found_width > 0 && found_length > 0)
+      {
+	best_dist      = 0;
+	best_width     = width;
+	best_length    = length;
+	best_landscape = custom_landscape;
+      }
+    }
   }
 
-  // A page within 2pt of a size counts as that size (the search above does
-  // not look at "media-supported")...
-  if (best_dist == INT_MAX ||
-      (abs(best_width - width) < 70 && abs(best_length - length) < 70))
+  if (best_dist == INT_MAX)
     return (false);
+
+  // A page within 2pt of a size counts as that size...
+  if (abs(best_width - width) < 70 && abs(best_length - length) < 70)
+  {
+    if (best_landscape == landscape)
+      return (false);
+
+    tmp       = media->x2;
+    media->x2 = media->y2;
+    media->y2 = tmp;
+    return (true);
+  }
 
   media->x1 = 0.0;
   media->y1 = 0.0;
-  media->x2 = (landscape ? best_length : best_width) * 72.0 / 2540.0;
-  media->y2 = (landscape ? best_width : best_length) * 72.0 / 2540.0;
+  media->x2 = (best_landscape ? best_length : best_width) * 72.0 / 2540.0;
+  media->y2 = (best_landscape ? best_width : best_length) * 72.0 / 2540.0;
 
   return (true);
 }
@@ -4254,9 +4285,9 @@ prepare_documents(
 	  outpage->media.x2 = input_media.x2 - input_media.x1;
 	  outpage->media.y2 = input_media.y2 - input_media.y1;
 
-	  if (page_media_for_printer(data->printer_attrs, &outpage->media) &&
+	  if (page_media_for_printer(data->printer_attrs, p->media.x2 > p->media.y2, &outpage->media) &&
 	      p->logfunc)
-	    p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Page size %.0fx%.0f not supported by the printer, using %.0fx%.0f.", input_media.x2 - input_media.x1, input_media.y2 - input_media.y1, outpage->media.x2, outpage->media.y2);
+	    p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Putting a page of %.0fx%.0f on a sheet of %.0fx%.0f.", input_media.x2 - input_media.x1, input_media.y2 - input_media.y1, outpage->media.x2, outpage->media.y2);
 	}
 
 	outpage->pagedict = pdfioDictCreate(p->pdf);
