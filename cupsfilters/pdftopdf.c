@@ -1343,6 +1343,14 @@ prepare_number_up(xform_prepare_t *p,	// I - Preparation data
     p->layout[1]    = p->media;
     p->layout[1].y1 = p->media.y2 / 2.0;
 
+    if (p->fit_rotate == 270 && p->options->pdf_auto_rotate && !page_is_landscape(page))
+    {
+      // Pages get turned clockwise, the left one goes on the top half...
+      p->layout[0]    = p->layout[1];
+      p->layout[1]    = p->media;
+      p->layout[1].y2 = p->media.y2 / 2.0;
+    }
+
     if (p->options->number_up != 1)
       prepare_log(p, false, "Ignoring \"number-up\" = '%d'.", p->options->number_up);
 
@@ -1418,8 +1426,9 @@ prepare_number_up(xform_prepare_t *p,	// I - Preparation data
   width  = (p->crop.x2 - p->crop.x1) / cols;
   height = (p->crop.y2 - p->crop.y1) / rows;
 
-  // copy_page() turns pages that don't fit the cell shape 90 degrees
-  // counter-clockwise, so the sheet is then read like reverse landscape.
+  // copy_page() turns pages that don't fit the cell shape.  Turned 90
+  // degrees counter-clockwise the sheet is then read like reverse landscape,
+  // turned clockwise like landscape.
   // Only the first page is checked, like for the whole sheet layout.
   if ((orient == CF_FILTER_ORIENT_PORTRAIT || orient == CF_FILTER_ORIENT_NONE) && page &&
       (page_get_rect(page, "CropBox", &prect) || page_get_rect(page, "MediaBox", &prect)))
@@ -1433,7 +1442,7 @@ prepare_number_up(xform_prepare_t *p,	// I - Preparation data
     }
 
     if ((pwidth > pheight && width < height) || (pwidth < pheight && width > height))
-      orient = CF_FILTER_ORIENT_REVERSE_LANDSCAPE;
+      orient = p->fit_rotate == 270 ? CF_FILTER_ORIENT_LANDSCAPE : CF_FILTER_ORIENT_REVERSE_LANDSCAPE;
   }
 
   if (strlen(nul) != 4 || !strstr("lrtb lrbt rltb rlbt tblr tbrl btlr btrl", nul))
@@ -3198,7 +3207,7 @@ copy_page(xform_prepare_t *p,		// I - Preparation data
     (((visual_box.x2 - visual_box.x1) > (visual_box.y2 - visual_box.y1) && cwidth < cheight) ||
      ((visual_box.x2 - visual_box.x1) < (visual_box.y2 - visual_box.y1) && cwidth > cheight));
 
-  effective_rotate = ((fit_swap ? 90 : 0) - page_rotate + 360) % 360;
+  effective_rotate = ((fit_swap ? p->fit_rotate : 0) - page_rotate + 360) % 360;
 
   if (p->num_layout == 1 && p->out_rotate != 0 &&
       !turn_matches_page(p->out_rotate, outpage->input[layout]))
@@ -3633,6 +3642,8 @@ prepare_documents(
   char          flattened_pdf_file[1024];
   int		outfd;			// Output temporary file
   int		out_rotate = 0;		// /Rotate value for the output pages
+  int		fit_rotate = 90;	// Turn of pages that don't fit the cell
+  ipp_attribute_t *attr;		// Printer attribute
 
   // "orientation-requested" and "landscape" turn the output pages, like
   // libcupsfilters 2.1.x did; the content stays upright on the portrait
@@ -3644,13 +3655,17 @@ prepare_documents(
   else if (options->orientation_requested == CF_FILTER_ORIENT_REVERSE_PORTRAIT)
     out_rotate = 180;
 
-  // "landscape" turns in the printer's preferred direction...
+  // "landscape" and pages that don't fit the sheet or cell turn in the
+  // printer's preferred direction...
+  if ((attr = ippFindAttribute(data->printer_attrs,
+			       "landscape-orientation-requested-preferred",
+			       IPP_TAG_ZERO)) != NULL &&
+      ippGetInteger(attr, 0) == 5)
+    fit_rotate = 270;
+
   if (out_rotate == 270 &&
-      cupsGetOption("landscape", num_job_options, job_options) != NULL &&
-      (val = cfIPPAttrEnumValForPrinter(data->printer_attrs, data->job_attrs,
-					"landscape-orientation-requested-preferred")) != NULL &&
-      !strcmp(val, "5"))
-    out_rotate = 90;
+      cupsGetOption("landscape", num_job_options, job_options) != NULL)
+    out_rotate = 360 - fit_rotate;
 
   // Initialize data for preparing input files for transform...
   if ((p = calloc(1, sizeof(xform_prepare_t))) == NULL)
@@ -3668,6 +3683,7 @@ prepare_documents(
   p->logdata = data->logdata;
   p->errors  = cupsArrayNew(NULL, NULL, NULL, 0, (cups_acopy_cb_t)strdup, (cups_afree_cb_t)free);
   p->out_rotate = out_rotate;		// copy_page() needs the requested turn
+  p->fit_rotate = fit_rotate;
 
   media_to_rect(&options->media, &p->media, &p->crop);
   if (options->page_width_pt > 0.0f && options->page_height_pt > 0.0f)

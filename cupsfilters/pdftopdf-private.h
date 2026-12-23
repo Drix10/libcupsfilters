@@ -100,6 +100,8 @@ typedef struct xform_prepare_s          // Preparation data
   pdfio_rect_t  crop;                   // Default crop box
   int           out_rotate;             // /Rotate value for requested
                                         // orientation turns, 0 when none
+  int           fit_rotate;             // Counter-clockwise turn of pages that
+                                        // don't fit their cell, 90 or 270
   size_t        num_outpages;           // Number of output pages
   xform_page_t  outpages[XFORM_MAX_PAGES];  // Output pages
   size_t        num_layout;             // Number of layout rectangles

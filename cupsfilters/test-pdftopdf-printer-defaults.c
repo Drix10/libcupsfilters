@@ -13,6 +13,10 @@
 // "/CFPage3" through cfFilterPDFToPDF() and checks the order of the pages
 // in the output, with 0 standing for a blank page inserted by pdftopdf.
 //
+// The turn tests check that pages that do not fit the sheet or cell are turned
+// in the direction of "landscape-orientation-requested-preferred", like the
+// QPDF-based pdftopdf did.
+//
 // The media tests run a mixed-size document (A4, A3, A4, A4 landscape)
 // on printers with Letter+A4, A4+A3 or Letter+Ledger in their
 // "media-col-database", the first size being the default.  Without a requested page size every page keeps
@@ -556,6 +560,121 @@ run_media_test(const char *name,	// I - Description
 
 
 //
+// 'run_turn_test()' - Run cfFilterPDFToPDF() and check in which direction
+//                     the pages are turned.
+//
+// "expected" lists the counter-clockwise turn of each input page, with output
+// pages separated by commas.  With two input pages per output page "t" or
+// "b" tells whether it is on the top or bottom half.
+//
+
+static int				// O - 1 if passed, 0 if failed
+run_turn_test(const char *option,	// I - Job option ("name=value")
+              int        preferred,	// I - "landscape-orientation-requested-preferred" or 0
+              bool       halves,	// I - Two input pages per output page?
+              const char *expected,	// I - Expected turns
+              const char *input,	// I - Input document
+              const char *output)	// I - Output document
+{
+  cf_filter_data_t	data;		// Filter data
+  int			infd,		// Input file
+			outfd,		// Output file
+			ret,		// Filter status
+			turn;		// Turn of the input page
+  pdfio_file_t		*pdf;		// Output document
+  pdfio_dict_t		*dict;		// Output page dictionary
+  pdfio_rect_t		box;		// Output page media box
+  pdfio_stream_t	*st;		// Output page content
+  size_t		i,		// Looping var
+			t;		// Number of tokens
+  char			name[256],	// Option name
+			*value,		// Option value
+			tok[7][1024],	// Last tokens
+			got[256] = "";	// Turns in output order
+  double		m[6];		// Matrix
+
+
+  memset(&data, 0, sizeof(data));
+
+  data.printer            = (char *)"test";
+  data.job_id             = 1;
+  data.job_user           = (char *)"user";
+  data.job_title          = (char *)"title";
+  data.copies             = 1;
+  data.content_type       = (char *)"application/pdf";
+  data.final_content_type = (char *)"image/urf";
+  data.printer_attrs      = ippNew();
+  data.back_pipe[0]       = data.back_pipe[1] = -1;
+  data.side_pipe[0]       = data.side_pipe[1] = -1;
+
+  if (preferred)
+    ippAddInteger(data.printer_attrs, IPP_TAG_PRINTER, IPP_TAG_ENUM, "landscape-orientation-requested-preferred", preferred);
+
+  snprintf(name, sizeof(name), "%s", option);
+  value    = strchr(name, '=');
+  *value++ = '\0';
+  data.num_options = cupsAddOption(name, value, data.num_options, &data.options);
+  data.num_options = cupsAddOption("media", "na_letter_8.5x11in", data.num_options, &data.options);
+
+  infd  = open(input, O_RDONLY);
+  outfd = open(output, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+
+  ret = cfFilterPDFToPDF(infd, outfd, 1, &data, NULL);
+
+  close(infd);
+  close(outfd);
+  cupsFreeOptions(data.num_options, data.options);
+  ippDelete(data.printer_attrs);
+
+  if (ret || (pdf = pdfioFileOpen(output, NULL, NULL, NULL, NULL)) == NULL)
+  {
+    printf("FAIL: %s, preferred landscape %d: cfFilterPDFToPDF() returned %d\n", option, preferred, ret);
+    return (0);
+  }
+
+  for (i = 0; i < pdfioFileGetNumPages(pdf); i ++)
+  {
+    if (i)
+      strncat(got, ",", sizeof(got) - strlen(got) - 1);
+
+    dict = pdfioObjGetDict(pdfioFileGetPage(pdf, i));
+    pdfioDictGetRect(dict, "MediaBox", &box);
+
+    if ((st = pdfioPageOpenStream(pdfioFileGetPage(pdf, i), 0, true)) == NULL)
+      continue;
+
+    for (t = 0; pdfioStreamGetToken(st, tok[t % 7], sizeof(tok[0])); t ++)
+    {
+      if (strcmp(tok[t % 7], "cm") || t < 6)
+        continue;
+
+      for (ret = 0; ret < 6; ret ++)
+        m[ret] = atof(tok[(t - 6 + ret) % 7]);
+
+      turn = m[1] > 0.1 ? 90 : m[1] < -0.1 ? 270 : m[0] < 0.0 ? 180 : 0;
+      turn = (turn + 360 - (int)pdfioDictGetNumber(dict, "Rotate")) % 360;
+
+      // Find the center of the US Letter portrait page on the sheet...
+      snprintf(got + strlen(got), sizeof(got) - strlen(got), "%d%s ", turn, !halves ? "" : m[1] * 306.0 + m[3] * 396.0 + m[5] > box.y2 / 2.0 ? "t" : "b");
+    }
+
+    pdfioStreamClose(st);
+  }
+
+  pdfioFileClose(pdf);
+
+  if (strcmp(got, expected))
+  {
+    printf("FAIL: %s, preferred landscape %d: expected turns \"%s\", got \"%s\"\n", option, preferred, expected, got);
+    return (0);
+  }
+
+  printf("PASS: %s, preferred landscape %d\n", option, preferred);
+  return (1);
+}
+
+
+//
 // 'main()' - Run the tests.
 //
 
@@ -626,6 +745,32 @@ main(void)
       if (!run_test(tests + i, input, output))
         failed ++;
     }
+
+    // Portrait pages, turned to fit the halves of the sheet...
+    if (!run_turn_test("number-up=2", 0, true, "90b 90t ,90b ", input, output))
+      failed ++;
+    if (!run_turn_test("number-up=2", 4, true, "90b 90t ,90b ", input, output))
+      failed ++;
+    if (!run_turn_test("number-up=2", 5, true, "270t 270b ,270t ", input, output))
+      failed ++;
+    if (!run_turn_test("booklet=yes", 4, true, "90t ,90b 90t ", input, output))
+      failed ++;
+    if (!run_turn_test("booklet=yes", 5, true, "270b ,270t 270b ", input, output))
+      failed ++;
+
+    // Only the landscape page gets turned, with "landscape" all of them...
+    if (!make_mixed_input(input))
+      failed ++;
+    if (!run_turn_test("print-scaling=fit", 0, false, "0 ,0 ,0 ,90 ", input, output))
+      failed ++;
+    if (!run_turn_test("print-scaling=fit", 4, false, "0 ,0 ,0 ,90 ", input, output))
+      failed ++;
+    if (!run_turn_test("print-scaling=fit", 5, false, "0 ,0 ,0 ,270 ", input, output))
+      failed ++;
+    if (!run_turn_test("landscape=true", 4, false, "90 ,90 ,90 ,90 ", input, output))
+      failed ++;
+    if (!run_turn_test("landscape=true", 5, false, "270 ,270 ,270 ,270 ", input, output))
+      failed ++;
   }
 
   // Mixed page sizes: A4, A3, A4, A4 landscape...
