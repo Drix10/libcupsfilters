@@ -188,13 +188,13 @@ _cfImageReadTIFF(
   {
     if (resunit == RESUNIT_INCH)
     {
-      img->xppi = xres;
-      img->yppi = yres;
+      img->xppi = xres + 0.5;
+      img->yppi = yres + 0.5;
     }
     else if (resunit == RESUNIT_CENTIMETER)
     {
-      img->xppi = xres * 2.54;
-      img->yppi = yres * 2.54;
+      img->xppi = xres * 2.54 + 0.5;
+      img->yppi = yres * 2.54 + 0.5;
     }
     else
     {
