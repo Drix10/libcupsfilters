@@ -4257,6 +4257,16 @@ prepare_documents(
 	  if (page_media_for_printer(data->printer_attrs, &outpage->media) &&
 	      p->logfunc)
 	    p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG, "cfFilterPDFToPDF: Page size %.0fx%.0f not supported by the printer, using %.0fx%.0f.", input_media.x2 - input_media.x1, input_media.y2 - input_media.y1, outpage->media.x2, outpage->media.y2);
+
+	  // The paper goes through the printer in the orientation of its
+	  // default size, copy_page() turns the page if needed...
+	  if (data->printer_attrs &&
+	      (outpage->media.x2 > outpage->media.y2) != (p->media.x2 > p->media.y2))
+	  {
+	    double tmp = outpage->media.x2;
+	    outpage->media.x2 = outpage->media.y2;
+	    outpage->media.y2 = tmp;
+	  }
 	}
 
 	outpage->pagedict = pdfioDictCreate(p->pdf);

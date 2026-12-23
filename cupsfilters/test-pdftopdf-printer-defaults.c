@@ -17,7 +17,8 @@
 // on printers with Letter+A4, A4+A3 or Letter+Ledger in their
 // "media-col-database", the first size being the default.  Without a requested page size every page keeps
 // its own size if the printer supports it, otherwise it goes on the
-// closest size the printer lists, in the orientation of the page.
+// closest size the printer lists.  Either way the page is turned if it does
+// not have the orientation of the printer's default size.
 //
 // Copyright © 2026 by OpenPrinting.
 //
@@ -636,9 +637,9 @@ main(void)
   }
   else
   {
-    if (!run_media_test("mixed sizes, Letter+A4 printer, no media", 1, NULL, "595x842,595x842,595x842,842x595", input, output))
+    if (!run_media_test("mixed sizes, Letter+A4 printer, no media", 1, NULL, "595x842,595x842,595x842,595x842", input, output))
       failed ++;
-    if (!run_media_test("mixed sizes, Letter+A4 printer, print-scaling=fit", 1, "print-scaling=fit", "595x842,595x842,595x842,842x595", input, output))
+    if (!run_media_test("mixed sizes, Letter+A4 printer, print-scaling=fit", 1, "print-scaling=fit", "595x842,595x842,595x842,595x842", input, output))
       failed ++;
     if (!run_media_test("mixed sizes, Letter+A4 printer, media=na_letter_8.5x11in", 1, "media=na_letter_8.5x11in", "612x792,612x792,612x792,612x792", input, output))
       failed ++;
@@ -652,15 +653,15 @@ main(void)
       failed ++;
     if (!run_media_test("mixed sizes, no printer attributes, number-up=abc", 0, "number-up=abc", "595x842,842x1191,595x842,842x595", input, output))
       failed ++;
-    if (!run_media_test("mixed sizes, A4+A3 printer, no media", 2, NULL, "595x842,842x1191,595x842,842x595", input, output))
+    if (!run_media_test("mixed sizes, A4+A3 printer, no media", 2, NULL, "595x842,842x1191,595x842,595x842", input, output))
       failed ++;
-    if (!run_media_test("mixed sizes, Letter+Ledger printer, no media", 3, NULL, "612x792,792x1224,612x792,792x612", input, output))
+    if (!run_media_test("mixed sizes, Letter+Ledger printer, no media", 3, NULL, "612x792,792x1224,612x792,612x792", input, output))
       failed ++;
-    if (!run_media_test("mixed sizes, A4+A3 printer, A4 in media-col-ready", 4, NULL, "595x842,595x842,595x842,842x595", input, output))
+    if (!run_media_test("mixed sizes, A4+A3 printer, A4 in media-col-ready", 4, NULL, "595x842,595x842,595x842,595x842", input, output))
       failed ++;
-    if (!run_media_test("mixed sizes, A4+A3 printer, A4 in media-ready", 5, NULL, "595x842,595x842,595x842,842x595", input, output))
+    if (!run_media_test("mixed sizes, A4+A3 printer, A4 in media-ready", 5, NULL, "595x842,595x842,595x842,595x842", input, output))
       failed ++;
-    if (!run_media_test("mixed sizes, A4+A3 printer, A4 and A3 in media-col-ready", 6, NULL, "595x842,842x1191,595x842,842x595", input, output))
+    if (!run_media_test("mixed sizes, A4+A3 printer, A4 and A3 in media-col-ready", 6, NULL, "595x842,842x1191,595x842,595x842", input, output))
       failed ++;
   }
 
