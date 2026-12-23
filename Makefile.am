@@ -185,6 +185,7 @@ check_PROGRAMS = \
 	test-pclmtoraster-stream-errors \
 	test-pclmtoraster-colorspace \
 	test-pdftopdf-printer-defaults \
+	test-pdftopdf-colors \
 	test-pdftopdf-null-value \
 	test-pdftopdf-job-matrix \
 	test-catalog-uri \
@@ -218,6 +219,7 @@ TESTS = \
 	test-pclmtoraster-stream-errors \
 	test-pclmtoraster-colorspace \
 	test-pdftopdf-printer-defaults \
+	test-pdftopdf-colors \
 	test-pdftopdf-null-value \
 	test-pdftopdf-job-matrix \
 	test-catalog-uri \
@@ -639,6 +641,17 @@ test_pdftopdf_printer_defaults_CFLAGS = \
 	$(LIBPDFIO_CFLAGS) \
 	$(CUPS_CFLAGS)
 test_pdftopdf_printer_defaults_LDADD = \
+	libcupsfilters.la \
+	$(LIBPDFIO_LIBS) \
+	$(CUPS_LIBS)
+
+test_pdftopdf_colors_SOURCES = \
+	cupsfilters/test-pdftopdf-colors.c
+test_pdftopdf_colors_CFLAGS = \
+	-I$(srcdir)/cupsfilters/ \
+	$(LIBPDFIO_CFLAGS) \
+	$(CUPS_CFLAGS)
+test_pdftopdf_colors_LDADD = \
 	libcupsfilters.la \
 	$(LIBPDFIO_LIBS) \
 	$(CUPS_LIBS)

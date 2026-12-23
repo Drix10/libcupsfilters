@@ -103,6 +103,7 @@ test-pclmtoraster-colorspace
 test-pdf-widths
 test-pdftopdf-null-value
 test-pdftopdf-printer-defaults
+test-pdftopdf-colors
 test-rgb-separation
 test-pwgtopdf-icc
 test-texttotext-ff-overflow
