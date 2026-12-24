@@ -157,6 +157,7 @@ check_SCRIPTS = \
 	cupsfilters/test-ghostscript-ocr.sh \
 	cupsfilters/test-image-tiff-scanline.sh \
 	cupsfilters/test-image-jpeg-exif-orientation.sh \
+	cupsfilters/test-imagetopdf-copies.sh \
 	cupsfilters/test-texttotext-copies.sh \
 	cupsfilters/test-ghostscript-adobe-reader-ps.sh \
 	cupsfilters/test-pdftopdf-print-as-image.sh
@@ -282,6 +283,7 @@ TESTS = \
 	cupsfilters/test-ghostscript-ocr.sh \
 	cupsfilters/test-image-tiff-scanline.sh \
 	cupsfilters/test-image-jpeg-exif-orientation.sh \
+	cupsfilters/test-imagetopdf-copies.sh \
 	cupsfilters/test-texttotext-copies.sh \
 	cupsfilters/test-ghostscript-adobe-reader-ps.sh \
 	cupsfilters/test-pdftopdf-print-as-image.sh
