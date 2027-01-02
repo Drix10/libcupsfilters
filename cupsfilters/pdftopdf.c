@@ -3348,6 +3348,26 @@ copy_page(xform_prepare_t *p,		// I - Preparation data
     // place the input page on the whole sheet, not just the printable
     // area, like the fast-copy path does...
     input_cell = outpage->media;
+
+    if (p->options->print_scaling == CF_FILTER_SCALING_FIT &&
+	(!p->auto_fit ||
+	 page_larger_than_media(outpage->input[layout], &outpage->media) ||
+	 page_across_sheet(p, outpage->input[layout], &outpage->media)))
+    {
+      // The page gets scaled to fit, so keep it inside the margins of the
+      // printer (or the ones from "page-left" etc.), if they leave any
+      // space on this sheet...
+      pdfio_rect_t area;		// Area inside the margins
+
+      area.x1 = input_cell.x1 + p->crop.x1 - p->media.x1;
+      area.y1 = input_cell.y1 + p->crop.y1 - p->media.y1;
+      area.x2 = input_cell.x2 + p->crop.x2 - p->media.x2;
+      area.y2 = input_cell.y2 + p->crop.y2 - p->media.y2;
+
+      if (area.x1 < area.x2 && area.y1 < area.y2)
+	input_cell = area;
+    }
+
     cell = &input_cell;
   }
 
@@ -4287,7 +4307,10 @@ prepare_documents(
 	p->auto_fill = true;
       }
       else
+      {
 	options->print_scaling = CF_FILTER_SCALING_FIT;
+	p->auto_fit = !fidelity;
+      }
 
       if (p->logfunc)
 	p->logfunc(p->logdata, CF_LOGLEVEL_DEBUG,

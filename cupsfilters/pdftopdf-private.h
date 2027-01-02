@@ -113,6 +113,8 @@ typedef struct xform_prepare_s          // Preparation data
                                       // no scaling: center pages on the media
                                       // and crop, do not fast-copy
   bool          auto_fill;            // print-scaling=auto resolved to "fill"?
+  bool          auto_fit;             // print-scaling=auto/auto-fit resolved to
+                                      // "fit"?
   char          **annotation_contents; // Annotation contents to write to page streams
   size_t        num_annotations;       // Number of annotations to write
 } xform_prepare_t;

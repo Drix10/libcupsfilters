@@ -714,7 +714,7 @@ main(void)
   {
     if (!run_media_test("mixed sizes, Letter+A4 printer, no media", 1, NULL, "595x842,595x842 scaled,595x842,595x842", input, output))
       failed ++;
-    if (!run_media_test("mixed sizes, Letter+A4 printer, print-scaling=fit", 1, "print-scaling=fit", "595x842,595x842 scaled,595x842,595x842", input, output))
+    if (!run_media_test("mixed sizes, Letter+A4 printer, print-scaling=fit", 1, "print-scaling=fit", "595x842 scaled,595x842 scaled,595x842 scaled,595x842 scaled", input, output))
       failed ++;
     if (!run_media_test("mixed sizes, Letter+A4 printer, media=na_letter_8.5x11in", 1, "media=na_letter_8.5x11in", "612x792 scaled,612x792 scaled,612x792 scaled,612x792 scaled", input, output))
       failed ++;
